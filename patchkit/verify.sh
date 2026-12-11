@@ -19,13 +19,13 @@ fi
 ok()   { printf '%s[OK]%s %s\n' "$GRN" "$NC" "$*"; }
 bad()  { printf '%s[FAIL]%s %s\n' "$RED" "$NC" "$*"; }
 info() { printf '%s[*]%s %s\n' "$YEL" "$NC" "$*"; }
-head() { printf '\n%s=== %s ===%s\n' "$BOLD" "$*" "$NC"; }
+section() { printf '\n%s=== %s ===%s\n' "$BOLD" "$*" "$NC"; }
 
 NEED_CFG='CONFIG_(SND_MESON_AIU|SND_SOC_HDMI_CODEC|SND_PCM_IEC958|SND_MESON_CODEC_GLUE|SND_MESON_CARD_UTILS|SND_MESON_GX_SOUND_CARD|DRM_DW_HDMI_I2S_AUDIO)'
 
 # ---------------- 模式 B: 实机验证 ----------------
 if [ "${1:-}" = "--device" ]; then
-  head "实机声卡验证"
+  section "实机声卡验证"
   if ! command -v aplay >/dev/null 2>&1; then
     bad "未找到 aplay, 请先 apt install alsa-utils"
     exit 1
@@ -55,7 +55,7 @@ BUILD_DIR="${1:-}"
 BUILD_DIR="$(cd "$BUILD_DIR" && pwd)"
 
 RC=0
-head "A. 内核配置检查"
+section "A. 内核配置检查"
 mapfile -t CFGS < <(find "$BUILD_DIR/config/kernel" -maxdepth 1 -type f -name 'linux-meson-*.config' 2>/dev/null)
 CFG="${CFGS[0]:-}"
 if [ -z "$CFG" ]; then
@@ -72,22 +72,30 @@ else
   done
 fi
 
-head "B. 内核源码补丁检查"
+section "B. 内核源码补丁检查"
 KDIRS=($(find "$BUILD_DIR/patch/kernel" -maxdepth 2 -type d -name 'meson-*' 2>/dev/null | sort -V))
 KDIR="${KDIRS[-1]:-}"
 if [ -n "$KDIR" ]; then
   KVER="$(basename "$KDIR" | sed 's/^meson-//')"
   MAJ="${KVER%%.*}"; MIN="${KVER#*.}"; MIN="${MIN%%.*}"
   info "内核 ${MAJ}.${MIN} @ ${KDIR#$BUILD_DIR/}"
+
+  # DTS model 补丁: 所有内核版本必需 (缺它则声卡 probe -22)
+  if find "$KDIR" -maxdepth 1 -name '*dts-model.patch' 2>/dev/null | grep -q .; then
+    ok "DTS model 补丁已就位 (声卡注册的关键)"
+  else
+    bad "DTS model 补丁缺失 → 声卡会 probe -22 无法注册"; RC=1
+  fi
+
   if [ "$MAJ" -gt 6 ] || { [ "$MAJ" -eq 6 ] && [ "$MIN" -ge 14 ]; }; then
     ok "内核 >= 6.14, 无需回移补丁 (主线已内置)"
   else
-    P="$(find "$KDIR" -maxdepth 1 -name '*soc-dai-prepare.patch' -o -name '*dapm-prepare.patch' 2>/dev/null | wc -l)"
+    P="$(find "$KDIR" -maxdepth 1 \( -name '*soc-dai-prepare.patch' -o -name '*dapm-prepare.patch' \) 2>/dev/null | wc -l)"
     if [ "$P" -ge 2 ]; then ok "两个回移补丁已就位"; else bad "回移补丁缺失 (找到 $P/2)"; RC=1; fi
   fi
 fi
 
-head "C. 编译产物检查 (若已编译)"
+section "C. 编译产物检查 (若已编译)"
 IMG=$(find "$BUILD_DIR/output/images" -maxdepth 1 -name '*.img' 2>/dev/null | head -1)
 if [ -n "$IMG" ]; then
   ok "镜像存在: $(basename "$IMG") ($(du -h "$IMG" | cut -f1))"
@@ -98,7 +106,7 @@ else
   info "尚未编译镜像 (output/images 为空), 跳过"
 fi
 
-head "结论"
+section "结论"
 if [ "$RC" -eq 0 ]; then
   ok "编译前检查全部通过 — 可以开始编译"
   info "编译并刷机后, 在本机运行: $0 --device"
