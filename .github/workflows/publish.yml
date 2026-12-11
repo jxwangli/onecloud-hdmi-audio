@@ -1,0 +1,43 @@
+name: Publish existing build to Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Source workflow run id (build run)'
+        required: true
+        default: '48698798019'
+      tag:
+        description: 'Release tag to update'
+        required: true
+        default: 'hdmi-audio-bookworm-1'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download build artifact via GitHub API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts \
+            --jq '.artifacts[] | select(.name | startswith("onecloud-hdmi-audio")) | .archive_download_url' \
+            | head -1 | xargs -I{} gh api {} > artifact.zip
+          mkdir -p extracted
+          unzip -o artifact.zip -d extracted/
+          find extracted -type f -printf '%s %p\n' | sort -n
+
+      - name: Republish artifacts to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          append_body: true
+          files: |
+            extracted/**/*.burn.img.xz
+            extracted/**/*.img.xz
+            extracted/**/sha256.txt
