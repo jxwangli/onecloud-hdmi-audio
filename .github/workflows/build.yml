@@ -51,7 +51,8 @@ jobs:
       - name: Inject HDMI audio kernel patches
         working-directory: build
         run: |
-          KDIR=$(find patch/kernel/archive -maxdepth 1 -type d -name 'meson-*' | sort -V | tail -1)
+          # 只匹配纯数字版本目录 (meson-6.12), 排除 meson-s4t7-7.3 等无关目录
+          KDIR=$(find patch/kernel/archive -maxdepth 1 -type d -name 'meson-*' | grep -E '/meson-[0-9]+\.[0-9]+$' | sort -V | tail -1)
           echo "Kernel patch dir: $KDIR"
           ls "$KDIR" >/dev/null || { echo "Kernel patch dir missing"; exit 1; }
 
