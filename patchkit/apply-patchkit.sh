@@ -47,9 +47,9 @@ BUILD_DIR="$(cd "$BUILD_DIR" && pwd)"
 # ---- 1. 发现当前 meson 内核补丁目录与版本 ---------------------------------
 head1 "1/3 侦测内核版本"
 
-# 优先匹配 archive 下的 meson-<版本> 目录; 若主线改了布局, 退而匹配任意 meson-* 补丁目录
-mapfile -t KDIRS < <(find "$BUILD_DIR/patch/kernel" -maxdepth 2 -type d -name 'meson-*' 2>/dev/null | sort -V)
-[ "${#KDIRS[@]}" -gt 0 ] || fail "未找到任何 meson-* 内核补丁目录, 请确认该源码树支持 meson8b/玩客云。"
+# 只匹配纯数字版本目录 (meson-6.12 / meson-6.13), 排除 meson-s4t7-7.3 等无关目录
+mapfile -t KDIRS < <(find "$BUILD_DIR/patch/kernel" -maxdepth 2 -type d -name 'meson-*' 2>/dev/null | grep -E '/meson-[0-9]+\.[0-9]+$' | sort -V)
+[ "${#KDIRS[@]}" -gt 0 ] || fail "未找到数字版本的 meson-<版本> 内核补丁目录, 请确认该源码树支持 meson8b/玩客云。"
 
 # 取版本号最高的目录 (通常是 current 分支所用内核)
 KDIR="${KDIRS[-1]}"
