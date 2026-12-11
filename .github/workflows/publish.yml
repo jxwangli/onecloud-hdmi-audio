@@ -28,26 +28,50 @@ jobs:
           set -e
           URL=$(gh api repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts \
             --jq '.artifacts[] | select(.name | startswith("onecloud-hdmi-audio")) | .archive_download_url' | head -1)
-          echo "Artifact URL: ${URL:0:60}..."
           gh api "$URL" > artifact.zip
-          echo "zip size: $(stat -c%s artifact.zip)"
           mkdir -p extracted
           unzip -o artifact.zip -d extracted/
-          echo "### Files in artifact" >> $GITHUB_STEP_SUMMARY
+          echo "### Artifact contents" >> $GITHUB_STEP_SUMMARY
           find extracted -type f -printf '%s %p\n' | sort -n >> $GITHUB_STEP_SUMMARY
 
-      - name: Collect firmware files
-        id: collect
+      - name: Install tools & download u-boot
         run: |
-          # Flatten: find all .xz image files and sha256, copy to a clean dir
-          mkdir -p firmware
-          find extracted -type f \( -name '*.burn.img.xz' -o -name '*.img.xz' \) -exec cp {} firmware/ \;
-          find extracted -type f -name 'sha256.txt' -exec cp {} firmware/ \;
-          echo "### Files to publish" >> $GITHUB_STEP_SUMMARY
-          find firmware -type f -printf '%s %p\n' | sort -n >> $GITHUB_STEP_SUMMARY
-          ls -la firmware/
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq img2simg
+          curl -L -o AmlImg https://github.com/hzyitc/AmlImg/releases/download/v0.3.1/AmlImg_v0.3.1_linux_amd64
+          chmod +x AmlImg
+          curl -L -o uboot.img https://github.com/hzyitc/u-boot-onecloud/releases/latest/download/eMMC.burn.img
+          ./AmlImg unpack ./uboot.img burn/
 
-      - name: Republish artifacts to Release
+      - name: Build burn image from downloaded .img
+        run: |
+          set -e
+          diskimg=$(find extracted -type f -name '*.img' ! -name '*.burn.img' | head -1)
+          echo "Source image: $diskimg"
+          loop=$(sudo losetup --find --show --partscan "$diskimg")
+          sudo img2simg ${loop}p1 burn/boot.simg
+          sudo img2simg ${loop}p2 burn/rootfs.simg
+          sudo losetup -d "$loop"
+          sudo chown -R $(id -u):$(id -g) burn/
+          echo -n "sha1sum $(sha1sum burn/boot.simg | awk '{print $1}')" >burn/boot.VERIFY
+          echo -n "sha1sum $(sha1sum burn/rootfs.simg | awk '{print $1}')" >burn/rootfs.VERIFY
+          cat <<EOF >burn/commands.txt
+          PARTITION:boot:sparse:boot.simg
+          VERIFY:boot:normal:boot.VERIFY
+          PARTITION:rootfs:sparse:rootfs.simg
+          VERIFY:rootfs:normal:rootfs.VERIFY
+          EOF
+          base=$(basename "$diskimg" .img)
+          ./AmlImg pack "${base}.burn.img" burn/
+          sha256sum "${base}.burn.img" | tee sha256.txt
+          xz --threads=0 --compress "${base}.burn.img"
+          mkdir -p firmware
+          cp "${base}.burn.img.xz" firmware/
+          cp sha256.txt firmware/
+          echo "### Firmware to publish" >> $GITHUB_STEP_SUMMARY
+          ls -lh firmware/ >> $GITHUB_STEP_SUMMARY
+
+      - name: Republish to Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
