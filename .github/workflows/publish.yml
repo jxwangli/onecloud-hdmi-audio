@@ -25,19 +25,31 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ inputs.run_id }}
         run: |
-          gh api repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts \
-            --jq '.artifacts[] | select(.name | startswith("onecloud-hdmi-audio")) | .archive_download_url' \
-            | head -1 | xargs -I{} gh api {} > artifact.zip
+          set -e
+          URL=$(gh api repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts \
+            --jq '.artifacts[] | select(.name | startswith("onecloud-hdmi-audio")) | .archive_download_url' | head -1)
+          echo "Artifact URL: ${URL:0:60}..."
+          gh api "$URL" > artifact.zip
+          echo "zip size: $(stat -c%s artifact.zip)"
           mkdir -p extracted
           unzip -o artifact.zip -d extracted/
-          find extracted -type f -printf '%s %p\n' | sort -n
+          echo "### Files in artifact" >> $GITHUB_STEP_SUMMARY
+          find extracted -type f -printf '%s %p\n' | sort -n >> $GITHUB_STEP_SUMMARY
+
+      - name: Collect firmware files
+        id: collect
+        run: |
+          # Flatten: find all .xz image files and sha256, copy to a clean dir
+          mkdir -p firmware
+          find extracted -type f \( -name '*.burn.img.xz' -o -name '*.img.xz' \) -exec cp {} firmware/ \;
+          find extracted -type f -name 'sha256.txt' -exec cp {} firmware/ \;
+          echo "### Files to publish" >> $GITHUB_STEP_SUMMARY
+          find firmware -type f -printf '%s %p\n' | sort -n >> $GITHUB_STEP_SUMMARY
+          ls -la firmware/
 
       - name: Republish artifacts to Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
           append_body: true
-          files: |
-            extracted/**/*.burn.img.xz
-            extracted/**/*.img.xz
-            extracted/**/sha256.txt
+          files: firmware/*
