@@ -73,7 +73,7 @@ else
 fi
 
 section "B. 内核源码补丁检查"
-KDIRS=($(find "$BUILD_DIR/patch/kernel" -maxdepth 2 -type d -name 'meson-*' 2>/dev/null | sort -V))
+KDIRS=($(find "$BUILD_DIR/patch/kernel" -maxdepth 2 -type d -name 'meson-*' 2>/dev/null | grep -E '/meson-[0-9]+\.[0-9]+$' | sort -V))
 KDIR="${KDIRS[-1]:-}"
 if [ -n "$KDIR" ]; then
   KVER="$(basename "$KDIR" | sed 's/^meson-//')"
