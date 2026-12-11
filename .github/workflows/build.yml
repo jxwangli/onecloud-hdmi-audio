@@ -56,19 +56,21 @@ jobs:
           echo "Kernel patch dir: $KDIR"
           ls "$KDIR" >/dev/null || { echo "Kernel patch dir missing"; exit 1; }
 
+          # 注意命名: 必须以 onecloud-zzz- 开头, 确保排在官方 onecloud-0001/0002 之后应用.
+          # 用 9xxx 会排在 onecloud-* 之前, 导致 meson8b-onecloud.dts 还没创建就打补丁 -> 失败.
           # DTS model patch: 所有内核版本必需. 缺它则 gx-sound-card probe -22, 声卡不注册.
-          cp ../audio-patches/patches/04-dts-model.patch "$KDIR/9009-dts-model.patch"
+          cp ../audio-patches/patches/04-dts-model.patch "$KDIR/onecloud-zzz-dts-model.patch"
 
           # ASoC prepare backport: 仅内核 < 6.14 (主线 6.14+ 已内置, 打了会冲突)
           KVER=$(basename "$KDIR" | sed 's/^meson-//'); MAJ=${KVER%%.*}; MIN=${KVER#*.}; MIN=${MIN%%.*}
           if [ "$MAJ" -gt 6 ] || { [ "$MAJ" -eq 6 ] && [ "$MIN" -ge 14 ]; }; then
             echo "Kernel ${MAJ}.${MIN} >= 6.14: skip ASoC prepare backport (already upstream)"
           else
-            cp ../audio-patches/patches/01-soc-dai-prepare.patch "$KDIR/9010-soc-dai-prepare.patch"
-            cp ../audio-patches/patches/02-dapm-prepare.patch "$KDIR/9011-dapm-prepare.patch"
+            cp ../audio-patches/patches/01-soc-dai-prepare.patch "$KDIR/onecloud-zzz-soc-dai-prepare.patch"
+            cp ../audio-patches/patches/02-dapm-prepare.patch "$KDIR/onecloud-zzz-dapm-prepare.patch"
           fi
           echo "Injected patches:"
-          ls -1 "$KDIR" | grep 90
+          ls -1 "$KDIR" | grep zzz
 
       - name: Enable audio in kernel config
         working-directory: build
