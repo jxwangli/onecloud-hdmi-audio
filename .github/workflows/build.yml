@@ -124,9 +124,9 @@ jobs:
         with:
           name: onecloud-hdmi-audio-${{ inputs.release }}-${{ inputs.desktop && 'desktop' || 'minimal' }}
           path: |
-            build/*.burn.img.xz
+            build/output/images/*.burn.img.xz
+            build/output/images/*.img.xz
             build/sha256.txt
-            build/output/images/*.img
           retention-days: 30
 
       - name: Create release
@@ -145,5 +145,6 @@ jobs:
             **未经实机验证**。刷机后请用 `aplay -l` 确认是否出现 `meson-gx-sound-card` 声卡。
             详情见仓库 README。
           files: |
-            build/*.burn.img.xz
+            build/output/images/*.burn.img.xz
+            build/output/images/*.img.xz
             build/sha256.txt
