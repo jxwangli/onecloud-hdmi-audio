@@ -1,19 +1,15 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-Subject: ARM: dts: meson8b: onecloud: add /sound model property
+From: onecloud-hdmi-audio <onecloud@local>
+Date: Thu, 11 Dec 2026 00:00:00 +0800
+Subject: ARM: dts: meson8b: onecloud: add sound model property
 
-meson-card-utils.c meson_card_probe() calls snd_soc_of_parse_card_name(card, "model")
-and returns -EINVAL (probe -22) when the property is absent -> no soundcard registers.
-The upstream onecloud-0002-dts-Support-HDMI.patch defines /sound without model.
-Add it so gx-sound-card can probe successfully.
-
-Verified against: Armbian build main, patch/kernel/archive/meson-6.12/
-  onecloud-0001-add-dts.patch + onecloud-0002-dts-Support-HDMI.patch
-  (sound node at line 94)
+Signed-off-by: onecloud-hdmi-audio <onecloud@local>
 ---
  arch/arm/boot/dts/amlogic/meson8b-onecloud.dts | 1 +
  1 file changed, 1 insertion(+)
 
 diff --git a/arch/arm/boot/dts/amlogic/meson8b-onecloud.dts b/arch/arm/boot/dts/amlogic/meson8b-onecloud.dts
+index 111111111111..222222222222 100644
 --- a/arch/arm/boot/dts/amlogic/meson8b-onecloud.dts
 +++ b/arch/arm/boot/dts/amlogic/meson8b-onecloud.dts
 @@ -92,6 +92,7 @@
