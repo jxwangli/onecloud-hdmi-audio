@@ -73,36 +73,41 @@ version_ge_614() {
 # ---- 2. 应用 / 跳过内核源码补丁 --------------------------------------------
 head1 "2/3 内核源码补丁"
 
-# 补丁在 Armbian 补丁目录里的命名 (9xx 靠后应用, 减少与主线补丁冲突)
-P1="$KIT_DIR/patches/01-soc-dai-prepare.patch"
-P2="$KIT_DIR/patches/02-dapm-prepare.patch"
-[ -f "$P1" ] || fail "缺少补丁: $P1"
-[ -f "$P2" ] || fail "缺少补丁: $P2"
+# 放置补丁到 Armbian 补丁目录的通用函数
+# 命名用 onecloud-9xx- 前缀: 排在官方 onecloud-0001/0002 之后应用, 减少冲突
+apply_one() {
+  local src="$1" name="$2"
+  [ -f "$src" ] || fail "缺少补丁: $src"
+  local dst="$KDIR/onecloud-9xx-$name"
+  # 幂等: 目标已存在且内容一致则跳过; 否则覆盖为最新版
+  if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+    ok "$name 已是最新, 跳过"
+    return 0
+  fi
+  cp -f "$src" "$dst"
+  ok "已放置补丁: ${dst#$BUILD_DIR/}"
+}
 
+# --- 2a. DTS model 补丁: 所有内核版本都必须 ---
+# 官方 onecloud-0002 DTS 补丁的 /sound 节点缺 model 属性,
+# meson_card_probe() 会因 snd_soc_of_parse_card_name 返回 -EINVAL 而 probe -22,
+# 导致声卡根本不注册。这与内核版本无关, 6.12/6.13/6.14 通杀。
+info "DTS model 补丁 (所有内核版本必需)"
+apply_one "$KIT_DIR/patches/04-dts-model.patch" "dts-model.patch"
+
+# --- 2b. ASoC prepare 回移补丁: 仅内核 < 6.14 ---
 if version_ge_614; then
   ok "内核 ${KVER_MAJ}.${KVER_MIN} >= 6.14, 主线已内置 ASoC prepare 修复"
   info "→ 跳过 01-soc-dai-prepare.patch (打了会冲突)"
   info "→ 跳过 02-dapm-prepare.patch   (打了会冲突)"
-  info "仅注入内核配置即可。"
+  # 清理可能残留的旧回移补丁, 避免升级内核后冲突
+  rm -f "$KDIR/onecloud-9xx-soc-dai-prepare.patch" "$KDIR/onecloud-9xx-dapm-prepare.patch"
 else
   info "内核 ${KVER_MAJ}.${KVER_MIN} < 6.14, 需要回移 ASoC prepare 修复"
-
-  apply_one() {
-    local src="$1" name="$2"
-    local dst="$KDIR/9xx-$name"
-    # 幂等: 目标已存在且内容一致则跳过; 否则覆盖为最新版
-    if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
-      ok "$name 已是最新, 跳过"
-      return 0
-    fi
-    cp -f "$src" "$dst"
-    ok "已放置补丁: ${dst#$BUILD_DIR/}"
-  }
-
-  apply_one "$P1" "soc-dai-prepare.patch"
-  apply_one "$P2" "dapm-prepare.patch"
-  warn "补丁已放入内核补丁目录, 将在下次 compile.sh 编译时由 Armbian 自动应用。"
+  apply_one "$KIT_DIR/patches/01-soc-dai-prepare.patch" "soc-dai-prepare.patch"
+  apply_one "$KIT_DIR/patches/02-dapm-prepare.patch" "dapm-prepare.patch"
 fi
+warn "补丁已放入内核补丁目录, 将在下次 compile.sh 编译时由 Armbian 按文件名顺序自动应用。"
 
 # ---- 3. 注入内核配置 -------------------------------------------------------
 head1 "3/3 内核配置注入"
