@@ -51,10 +51,21 @@ jobs:
       - name: Inject HDMI audio kernel patches
         working-directory: build
         run: |
-          KDIR=patch/kernel/archive/meson-6.12
-          ls "$KDIR" >/dev/null || { echo "Kernel patch dir $KDIR missing"; exit 1; }
-          cp ../audio-patches/patches/01-soc-dai-prepare.patch "$KDIR/9010-soc-dai-prepare.patch"
-          cp ../audio-patches/patches/02-dapm-prepare.patch "$KDIR/9011-dapm-prepare.patch"
+          KDIR=$(find patch/kernel/archive -maxdepth 1 -type d -name 'meson-*' | sort -V | tail -1)
+          echo "Kernel patch dir: $KDIR"
+          ls "$KDIR" >/dev/null || { echo "Kernel patch dir missing"; exit 1; }
+
+          # DTS model patch: 所有内核版本必需. 缺它则 gx-sound-card probe -22, 声卡不注册.
+          cp ../audio-patches/patches/04-dts-model.patch "$KDIR/9009-dts-model.patch"
+
+          # ASoC prepare backport: 仅内核 < 6.14 (主线 6.14+ 已内置, 打了会冲突)
+          KVER=$(basename "$KDIR" | sed 's/^meson-//'); MAJ=${KVER%%.*}; MIN=${KVER#*.}; MIN=${MIN%%.*}
+          if [ "$MAJ" -gt 6 ] || { [ "$MAJ" -eq 6 ] && [ "$MIN" -ge 14 ]; }; then
+            echo "Kernel ${MAJ}.${MIN} >= 6.14: skip ASoC prepare backport (already upstream)"
+          else
+            cp ../audio-patches/patches/01-soc-dai-prepare.patch "$KDIR/9010-soc-dai-prepare.patch"
+            cp ../audio-patches/patches/02-dapm-prepare.patch "$KDIR/9011-dapm-prepare.patch"
+          fi
           echo "Injected patches:"
           ls -1 "$KDIR" | grep 90
 
