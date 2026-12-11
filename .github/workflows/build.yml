@@ -1,0 +1,149 @@
+name: Build Onecloud Armbian + HDMI Audio
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Debian release'
+        required: true
+        default: 'bookworm'
+        type: choice
+        options:
+          - bookworm
+          - noble
+          - jammy
+      desktop:
+        description: 'Build desktop (xfce) instead of minimal'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Armbian build framework
+        uses: actions/checkout@v4
+        with:
+          repository: armbian/build
+          ref: main
+          path: build
+
+      - name: Checkout audio patches
+        uses: actions/checkout@v4
+        with:
+          path: audio-patches
+
+      - name: Apply upstream Armbian PR patches
+        working-directory: build
+        run: |
+          curl -L -O "https://github.com/armbian/build/pull/{4077,5076}.patch"
+          for f in 4077.patch 5076.patch; do
+            [ -f "$f" ] || continue
+            echo "::group::Applying $f"
+            patch --batch -p1 -N < "$f" || echo "::warning::$f failed (may be already applied)"
+            echo "::endgroup::"
+          done
+
+      - name: Inject HDMI audio kernel patches
+        working-directory: build
+        run: |
+          KDIR=patch/kernel/archive/meson-6.12
+          ls "$KDIR" >/dev/null || { echo "Kernel patch dir $KDIR missing"; exit 1; }
+          cp ../audio-patches/patches/01-soc-dai-prepare.patch "$KDIR/9010-soc-dai-prepare.patch"
+          cp ../audio-patches/patches/02-dapm-prepare.patch "$KDIR/9011-dapm-prepare.patch"
+          echo "Injected patches:"
+          ls -1 "$KDIR" | grep 90
+
+      - name: Enable audio in kernel config
+        working-directory: build
+        run: |
+          CFG=config/kernel/linux-meson-current.config
+          sed -i -f ../audio-patches/patches/03-audio-config.sed "$CFG"
+          echo "::group::Audio config after patch"
+          grep -E 'CONFIG_(SND_MESON_AIU|SND_SOC_HDMI_CODEC|SND_PCM_IEC958|SND_MESON_CODEC_GLUE|SND_MESON_CARD_UTILS|DRM_DW_HDMI_I2S_AUDIO)' "$CFG" || true
+          echo "::endgroup::"
+
+      - name: Build image
+        working-directory: build
+        run: |
+          export GITHUB_ACTIONS=false
+          sudo --preserve-env ./compile.sh build \
+            BOARD=onecloud \
+            BRANCH=current \
+            RELEASE=${{ inputs.release }} \
+            KERNEL_CONFIGURE=no \
+            BUILD_MINIMAL=${{ inputs.desktop && 'no' || 'yes' }} \
+            BUILD_DESKTOP=${{ inputs.desktop && 'yes' || 'no' }} \
+            DESKTOP_ENVIRONMENT=${{ inputs.desktop && 'xfce' || '' }} \
+            DESKTOP_ENVIRONMENT_CONFIG_NAME=config_base \
+            EXPERT=yes \
+            SKIP_EXTERNAL_TOOLCHAINS=yes \
+            CLEAN_LEVEL= \
+            USE_CCACHE=no \
+            COMPRESS_OUTPUTIMAGE=img
+          sudo chown -R $(id -u):$(id -g) output/
+
+      - name: Install packaging tools
+        working-directory: build
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq img2simg
+          curl -L -o AmlImg https://github.com/hzyitc/AmlImg/releases/download/v0.3.1/AmlImg_v0.3.1_linux_amd64
+          chmod +x AmlImg
+
+      - name: Package USB Burning Tool image
+        working-directory: build
+        run: |
+          curl -L -o uboot.img https://github.com/hzyitc/u-boot-onecloud/releases/latest/download/eMMC.burn.img
+          ./AmlImg unpack ./uboot.img burn/
+          diskimg=$(ls output/images/*.img)
+          loop=$(sudo losetup --find --show --partscan "$diskimg")
+          sudo img2simg ${loop}p1 burn/boot.simg
+          sudo img2simg ${loop}p2 burn/rootfs.simg
+          sudo losetup -d "$loop"
+          sudo chown -R $(id -u):$(id -g) burn/
+          echo -n "sha1sum $(sha1sum burn/boot.simg | awk '{print $1}')" >burn/boot.VERIFY
+          echo -n "sha1sum $(sha1sum burn/rootfs.simg | awk '{print $1}')" >burn/rootfs.VERIFY
+          cat <<EOF >burn/commands.txt
+          PARTITION:boot:sparse:boot.simg
+          VERIFY:boot:normal:boot.VERIFY
+          PARTITION:rootfs:sparse:rootfs.simg
+          VERIFY:rootfs:normal:rootfs.VERIFY
+          EOF
+          prefix=$(ls output/images/*.img | sed 's/\.img$//')
+          ./AmlImg pack "${prefix}.burn.img" burn/
+          sha256sum "${prefix}.burn.img" | tee sha256.txt
+          xz --threads=0 --compress "${prefix}.burn.img"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: onecloud-hdmi-audio-${{ inputs.release }}-${{ inputs.desktop && 'desktop' || 'minimal' }}
+          path: |
+            build/*.burn.img.xz
+            build/sha256.txt
+            build/output/images/*.img
+          retention-days: 30
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hdmi-audio-${{ inputs.release }}-${{ github.run_number }}
+          name: Onecloud HDMI Audio - ${{ inputs.release }} (${{ inputs.desktop && 'desktop' || 'minimal' }})
+          body: |
+            ## 玩客云 Armbian + HDMI 音频支持(实验性)
+
+            基于 Armbian 官方 onecloud (current / 6.12) 构建,额外注入:
+            - `CONFIG_SND_MESON_AIU` 等内核音频配置
+            - 主线回移补丁:`soc-dai: add snd_soc_dai_prepare()` + `dapm: add support for preparing streams`
+              (修复 Meson8/8b 的 gx-sound-card 在 codec-to-codec 链路上 HDMI codec `.prepare` 不调用的问题)
+
+            **未经实机验证**。刷机后请用 `aplay -l` 确认是否出现 `meson-gx-sound-card` 声卡。
+            详情见仓库 README。
+          files: |
+            build/*.burn.img.xz
+            build/sha256.txt
